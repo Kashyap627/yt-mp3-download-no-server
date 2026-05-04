@@ -1,0 +1,811 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>TubeRip — YouTube MP3 Downloader</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css">
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: { display: ['Space Grotesk', 'sans-serif'] },
+                    colors: {
+                        brand: {
+                            400: '#ff6b6b', 500: '#ff3b3b', 600: '#e61e1e', 700: '#c41414'
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        :root {
+            --bg: #07070d;
+            --fg: #e8e8e8;
+            --muted: #6b7280;
+            --accent: #ff3b3b;
+            --accent-glow: rgba(255, 59, 59, 0.25);
+            --card: rgba(20, 20, 35, 0.65);
+            --border: rgba(255, 255, 255, 0.07);
+        }
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        body {
+            font-family: 'Space Grotesk', sans-serif;
+            background: var(--bg);
+            color: var(--fg);
+            min-height: 100vh;
+            overflow-x: hidden;
+        }
+        .bg-orb {
+            position: fixed; border-radius: 50%;
+            filter: blur(100px); opacity: 0.12;
+            pointer-events: none; z-index: 0;
+        }
+        .bg-orb-1 {
+            width: 700px; height: 700px; background: var(--accent);
+            top: -300px; right: -250px;
+            animation: orbDrift1 22s ease-in-out infinite;
+        }
+        .bg-orb-2 {
+            width: 500px; height: 500px; background: #ff6b35;
+            bottom: -150px; left: -150px;
+            animation: orbDrift2 28s ease-in-out infinite;
+        }
+        .bg-orb-3 {
+            width: 350px; height: 350px; background: #ff3b3b;
+            top: 45%; left: 40%;
+            animation: orbDrift3 18s ease-in-out infinite;
+        }
+        @keyframes orbDrift1 {
+            0%, 100% { transform: translate(0, 0) scale(1); }
+            33% { transform: translate(-100px, 70px) scale(1.15); }
+            66% { transform: translate(50px, -50px) scale(0.9); }
+        }
+        @keyframes orbDrift2 {
+            0%, 100% { transform: translate(0, 0) scale(1); }
+            50% { transform: translate(80px, -100px) scale(1.2); }
+        }
+        @keyframes orbDrift3 {
+            0%, 100% { transform: translate(0, 0) scale(1); }
+            50% { transform: translate(60px, 40px) scale(1.35); }
+        }
+        .noise-overlay {
+            position: fixed; inset: 0; z-index: 1;
+            pointer-events: none; opacity: 0.035;
+            background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+        }
+        .grid-bg {
+            position: fixed; inset: 0; z-index: 1;
+            pointer-events: none; opacity: 0.03;
+            background-image:
+                linear-gradient(rgba(255,255,255,0.08) 1px, transparent 1px),
+                linear-gradient(90deg, rgba(255,255,255,0.08) 1px, transparent 1px);
+            background-size: 64px 64px;
+        }
+        #particlesCanvas {
+            position: fixed; inset: 0; z-index: 1; pointer-events: none;
+        }
+        .glass-card {
+            background: var(--card);
+            backdrop-filter: blur(24px);
+            -webkit-backdrop-filter: blur(24px);
+            border: 1px solid var(--border);
+            border-radius: 18px;
+        }
+        .input-glow {
+            transition: box-shadow 0.35s ease, border-color 0.35s ease;
+        }
+        .input-glow:focus {
+            box-shadow: 0 0 0 3px var(--accent-glow), 0 0 30px rgba(255,59,59,0.12);
+            border-color: var(--accent) !important;
+        }
+        .btn-shine { position: relative; overflow: hidden; }
+        .btn-shine::after {
+            content: ''; position: absolute; inset: 0;
+            background: linear-gradient(105deg, transparent 40%, rgba(255,255,255,0.13) 50%, transparent 60%);
+            transform: translateX(-120%); transition: transform 0.6s ease;
+        }
+        .btn-shine:hover::after { transform: translateX(120%); }
+        .spinner {
+            width: 22px; height: 22px;
+            border: 2.5px solid rgba(255,255,255,0.15);
+            border-top-color: #fff; border-radius: 50%;
+            animation: spin 0.75s linear infinite;
+        }
+        .spinner-lg { width: 40px; height: 40px; border-width: 3px; }
+        @keyframes spin { to { transform: rotate(360deg); } }
+        .anim-slide-up {
+            animation: slideUp 0.55s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+        }
+        @keyframes slideUp {
+            from { opacity: 0; transform: translateY(28px) scale(0.98); }
+            to { opacity: 1; transform: translateY(0) scale(1); }
+        }
+        .progress-track {
+            height: 5px; background: rgba(255,255,255,0.06);
+            border-radius: 3px; overflow: hidden;
+        }
+        .progress-fill {
+            height: 100%;
+            background: linear-gradient(90deg, var(--accent), #ff6b35);
+            border-radius: 3px;
+            transition: width 0.4s cubic-bezier(0.22, 1, 0.36, 1);
+        }
+        .thumb-wrap { position: relative; overflow: hidden; border-radius: 14px; }
+        .thumb-wrap img { transition: transform 0.5s ease; }
+        .thumb-wrap:hover img { transform: scale(1.06); }
+        .thumb-gradient {
+            position: absolute; inset: 0;
+            background: linear-gradient(to top, rgba(0,0,0,0.65) 0%, transparent 55%);
+        }
+        audio { width: 100%; border-radius: 10px; outline: none; }
+        audio::-webkit-media-controls-panel { background: rgba(255,59,59,0.06); }
+        .toast-el {
+            position: fixed; bottom: 28px; left: 50%;
+            transform: translateX(-50%) translateY(90px);
+            z-index: 9999; padding: 12px 28px; border-radius: 14px;
+            font-size: 13px; font-weight: 600;
+            transition: transform 0.45s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.4s ease;
+            opacity: 0; pointer-events: none; backdrop-filter: blur(12px);
+        }
+        .toast-el.visible {
+            transform: translateX(-50%) translateY(0);
+            opacity: 1; pointer-events: auto;
+        }
+        .toast-err { background: rgba(200,30,30,0.92); color: #fff; border: 1px solid rgba(255,100,100,0.25); }
+        .toast-ok  { background: rgba(16,140,60,0.92); color: #fff; border: 1px solid rgba(100,255,140,0.25); }
+        .toast-warn { background: rgba(180,120,0,0.92); color: #fff; border: 1px solid rgba(255,200,80,0.25); }
+        .clamp-2 {
+            display: -webkit-box; -webkit-line-clamp: 2;
+            -webkit-box-orient: vertical; overflow: hidden;
+        }
+        .feat-card { transition: transform 0.3s ease, border-color 0.3s ease; }
+        .feat-card:hover { transform: translateY(-4px); border-color: rgba(255,59,59,0.25); }
+        .hist-item { transition: all 0.25s ease; cursor: pointer; }
+        .hist-item:hover { background: rgba(255,59,59,0.06); transform: translateX(5px); }
+        .pulse-ring { animation: pulseRing 2.5s ease-out infinite; }
+        @keyframes pulseRing {
+            0% { box-shadow: 0 0 0 0 rgba(255,59,59,0.35); }
+            70% { box-shadow: 0 0 0 14px rgba(255,59,59,0); }
+            100% { box-shadow: 0 0 0 0 rgba(255,59,59,0); }
+        }
+        .proxy-badge {
+            display: inline-flex; align-items: center; gap: 6px;
+            background: rgba(255,180,0,0.1); border: 1px solid rgba(255,180,0,0.2);
+            color: #ffb400; font-size: 11px; font-weight: 600;
+            padding: 4px 10px; border-radius: 8px;
+        }
+        .proxy-dot {
+            width: 6px; height: 6px; border-radius: 50%;
+            background: #ffb400;
+            animation: dotPulse 1.5s ease-in-out infinite;
+        }
+        @keyframes dotPulse {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.3; }
+        }
+        @media (prefers-reduced-motion: reduce) {
+            *, *::before, *::after {
+                animation-duration: 0.01ms !important;
+                transition-duration: 0.01ms !important;
+            }
+        }
+        ::-webkit-scrollbar { width: 6px; }
+        ::-webkit-scrollbar-track { background: transparent; }
+        ::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.08); border-radius: 3px; }
+    </style>
+</head>
+<body class="relative">
+
+    <div class="bg-orb bg-orb-1" aria-hidden="true"></div>
+    <div class="bg-orb bg-orb-2" aria-hidden="true"></div>
+    <div class="bg-orb bg-orb-3" aria-hidden="true"></div>
+    <div class="noise-overlay" aria-hidden="true"></div>
+    <div class="grid-bg" aria-hidden="true"></div>
+    <canvas id="particlesCanvas" aria-hidden="true"></canvas>
+
+    <div id="toastEl" class="toast-el" role="alert" aria-live="polite"></div>
+
+    <main class="relative z-10 min-h-screen flex flex-col">
+
+        <header class="pt-10 pb-2 px-6 text-center">
+            <div class="inline-flex items-center gap-3 mb-3">
+                <div class="w-12 h-12 rounded-2xl bg-gradient-to-br from-brand-500 to-brand-700 flex items-center justify-center shadow-lg shadow-brand-500/30 pulse-ring">
+                    <i class="fas fa-compact-disc text-white text-xl"></i>
+                </div>
+                <h1 class="text-4xl font-bold tracking-tight">
+                    Tube<span class="text-brand-500">Rip</span>
+                </h1>
+            </div>
+            <p class="text-sm text-gray-500 max-w-md mx-auto leading-relaxed">
+                Paste any YouTube link, extract the audio, and download it as MP3 — fast and free.
+            </p>
+        </header>
+
+        <section class="flex-1 flex flex-col items-center px-5 pt-10 pb-16">
+
+            <!-- Input card -->
+            <div class="w-full max-w-2xl glass-card p-6 md:p-7">
+                <label for="urlInput" class="block text-sm font-semibold text-gray-400 mb-3">
+                    <i class="fas fa-link mr-2 text-brand-500"></i>YouTube Video URL
+                </label>
+                <div class="flex gap-3">
+                    <div class="flex-1 relative">
+                        <input
+                            id="urlInput"
+                            type="text"
+                            placeholder="https://www.youtube.com/watch?v=..."
+                            class="input-glow w-full bg-black/50 border border-white/10 rounded-xl px-4 py-3.5 text-white placeholder-gray-600 outline-none text-sm font-mono tracking-wide"
+                            autocomplete="off" spellcheck="false"
+                            aria-label="YouTube video URL"
+                        >
+                        <button
+                            id="pasteBtn"
+                            class="absolute right-3 top-1/2 -translate-y-1/2 text-gray-500 hover:text-brand-400 transition-colors p-1"
+                            aria-label="Paste from clipboard" title="Paste from clipboard"
+                        >
+                            <i class="fas fa-paste text-sm"></i>
+                        </button>
+                    </div>
+                    <button
+                        id="extractBtn"
+                        class="btn-shine bg-gradient-to-r from-brand-600 to-brand-500 hover:from-brand-500 hover:to-brand-400 text-white font-bold px-7 py-3.5 rounded-xl transition-all duration-300 hover:shadow-lg hover:shadow-brand-500/30 active:scale-[0.96] flex items-center gap-2.5 whitespace-nowrap text-sm"
+                        aria-label="Extract MP3 audio"
+                    >
+                        <i class="fas fa-bolt"></i>
+                        <span>Extract</span>
+                    </button>
+                </div>
+                <div class="mt-3 flex items-center justify-between flex-wrap gap-2">
+                    <div id="idHint" class="text-xs text-gray-600 hidden transition-all">
+                        <i class="fas fa-check-circle text-emerald-500 mr-1"></i>
+                        Video ID: <span id="idPreview" class="text-brand-400 font-mono font-semibold"></span>
+                    </div>
+                    <div class="proxy-badge">
+                        <span class="proxy-dot"></span>
+                        CORS Proxy Active
+                    </div>
+                </div>
+            </div>
+
+            <!-- Feature cards -->
+            <div id="featureCards" class="w-full max-w-2xl grid grid-cols-3 gap-3 mt-5">
+                <div class="feat-card glass-card px-4 py-4 text-center">
+                    <div class="w-9 h-9 rounded-xl bg-brand-500/10 flex items-center justify-center mx-auto mb-2">
+                        <i class="fas fa-paste text-brand-400 text-sm"></i>
+                    </div>
+                    <p class="text-xs font-semibold text-gray-300">Paste Link</p>
+                    <p class="text-[10px] text-gray-600 mt-0.5">Any YouTube URL</p>
+                </div>
+                <div class="feat-card glass-card px-4 py-4 text-center">
+                    <div class="w-9 h-9 rounded-xl bg-brand-500/10 flex items-center justify-center mx-auto mb-2">
+                        <i class="fas fa-wand-magic-sparkles text-brand-400 text-sm"></i>
+                    </div>
+                    <p class="text-xs font-semibold text-gray-300">Extract Audio</p>
+                    <p class="text-[10px] text-gray-600 mt-0.5">High-quality MP3</p>
+                </div>
+                <div class="feat-card glass-card px-4 py-4 text-center">
+                    <div class="w-9 h-9 rounded-xl bg-brand-500/10 flex items-center justify-center mx-auto mb-2">
+                        <i class="fas fa-download text-brand-400 text-sm"></i>
+                    </div>
+                    <p class="text-xs font-semibold text-gray-300">Download</p>
+                    <p class="text-[10px] text-gray-600 mt-0.5">Save to device</p>
+                </div>
+            </div>
+
+            <!-- Processing state -->
+            <div id="processingCard" class="w-full max-w-2xl glass-card p-6 mt-5 hidden">
+                <div class="flex items-center gap-4">
+                    <div class="spinner-lg"></div>
+                    <div>
+                        <p class="font-semibold text-sm" id="procText">Connecting to server...</p>
+                        <p class="text-xs text-gray-500 mt-0.5" id="procSub">Please wait</p>
+                    </div>
+                </div>
+                <div class="progress-track mt-5">
+                    <div class="progress-fill" id="procBar" style="width:0%"></div>
+                </div>
+            </div>
+
+            <!-- Result card -->
+            <div id="resultCard" class="w-full max-w-2xl mt-5 hidden">
+                <div class="glass-card overflow-hidden anim-slide-up">
+                    <div class="flex flex-col md:flex-row">
+                        <div class="md:w-2/5 thumb-wrap bg-black/30">
+                            <img id="thumbImg" src="" alt="Video thumbnail" class="w-full h-full object-cover" style="min-height:220px;">
+                            <div class="thumb-gradient"></div>
+                            <div class="absolute bottom-3 left-3 flex items-center gap-1.5">
+                                <span class="bg-red-600/90 text-white text-[10px] font-bold px-2 py-0.5 rounded-md flex items-center gap-1">
+                                    <i class="fab fa-youtube"></i> YOUTUBE
+                                </span>
+                            </div>
+                        </div>
+                        <div class="md:w-3/5 p-5 flex flex-col justify-between gap-4">
+                            <div>
+                                <h2 id="vidTitle" class="font-bold text-lg leading-snug clamp-2 mb-3">Loading title...</h2>
+                                <div class="flex flex-wrap gap-2 text-xs">
+                                    <span id="sizeBadge" class="flex items-center gap-1.5 bg-white/5 px-2.5 py-1.5 rounded-lg text-gray-400">
+                                        <i class="fas fa-file-audio text-brand-400"></i>
+                                        <span>--</span>
+                                    </span>
+                                    <span id="idBadge" class="flex items-center gap-1.5 bg-white/5 px-2.5 py-1.5 rounded-lg text-gray-400">
+                                        <i class="fas fa-fingerprint text-brand-400"></i>
+                                        <span>--</span>
+                                    </span>
+                                    <span class="flex items-center gap-1.5 bg-white/5 px-2.5 py-1.5 rounded-lg text-gray-400">
+                                        <i class="fas fa-music text-brand-400"></i>
+                                        MP3
+                                    </span>
+                                </div>
+                            </div>
+                            <div>
+                                <audio id="audioPlayer" controls preload="metadata"></audio>
+                            </div>
+                            <div class="flex gap-3">
+                                <button
+                                    id="dlBtn"
+                                    class="btn-shine flex-1 bg-gradient-to-r from-brand-600 to-brand-500 hover:from-brand-500 hover:to-brand-400 text-white font-bold px-5 py-3 rounded-xl transition-all duration-300 hover:shadow-lg hover:shadow-brand-500/25 active:scale-[0.96] flex items-center justify-center gap-2 text-sm"
+                                >
+                                    <i class="fas fa-download"></i>
+                                    <span>Download MP3</span>
+                                </button>
+                                <button
+                                    id="newBtn"
+                                    class="bg-white/5 hover:bg-white/10 border border-white/10 text-gray-300 font-semibold px-5 py-3 rounded-xl transition-all duration-200 active:scale-[0.96] flex items-center gap-2 text-sm"
+                                >
+                                    <i class="fas fa-arrow-rotate-right"></i>
+                                    New
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Download history -->
+            <div id="histSection" class="w-full max-w-2xl mt-8 hidden">
+                <h3 class="text-xs font-bold text-gray-500 uppercase tracking-widest mb-3 flex items-center gap-2">
+                    <i class="fas fa-clock-rotate-left text-brand-500"></i>
+                    Recent
+                </h3>
+                <div id="histList" class="space-y-2"></div>
+            </div>
+
+        </section>
+
+        <footer class="py-5 text-center text-[11px] text-gray-700 relative z-10">
+            TubeRip &mdash; For personal use only. Please respect copyright laws.
+        </footer>
+    </main>
+
+    <script>
+    (function () {
+        'use strict';
+
+        /* ── CORS Proxy Configuration ───────────────────────────── */
+        /*
+            The y2jar API blocks direct browser requests (CORS policy).
+            We route through a public CORS proxy to bypass this.
+            Multiple proxies are defined for automatic fallback.
+        */
+        const CORS_PROXIES = [
+            function(url) { return 'https://corsproxy.io/?' + encodeURIComponent(url); },
+            function(url) { return 'https://api.allorigins.win/raw?url=' + encodeURIComponent(url); },
+            function(url) { return 'https://api.codetabs.com/v1/proxy?quest=' + encodeURIComponent(url); }
+        ];
+
+        let activeProxyIndex = 0;
+
+        function proxyUrl(targetUrl) {
+            return CORS_PROXIES[activeProxyIndex](targetUrl);
+        }
+
+        /* Try fetching with proxy fallback */
+        async function fetchWithProxy(url, options) {
+            const maxTries = CORS_PROXIES.length;
+            let lastError = null;
+
+            for (let i = 0; i < maxTries; i++) {
+                const currentIdx = (activeProxyIndex + i) % maxTries;
+                const proxiedUrl = CORS_PROXIES[currentIdx](url);
+                try {
+                    const res = await fetch(proxiedUrl, options);
+                    if (res.ok || res.status === 206) {
+                        /* Success — remember this proxy for next time */
+                        activeProxyIndex = currentIdx;
+                        return res;
+                    }
+                    /* Non-OK status from a working proxy — throw to avoid trying other proxies */
+                    throw new Error('Server returned ' + res.status);
+                } catch (err) {
+                    lastError = err;
+                    /* This proxy failed, try the next one */
+                }
+            }
+
+            throw lastError || new Error('All CORS proxies failed');
+        }
+
+        /* ── DOM references ─────────────────────────────────────── */
+        const urlInput      = document.getElementById('urlInput');
+        const pasteBtn      = document.getElementById('pasteBtn');
+        const extractBtn    = document.getElementById('extractBtn');
+        const idHint        = document.getElementById('idHint');
+        const idPreview     = document.getElementById('idPreview');
+        const featureCards  = document.getElementById('featureCards');
+        const processingCard= document.getElementById('processingCard');
+        const procText      = document.getElementById('procText');
+        const procSub       = document.getElementById('procSub');
+        const procBar       = document.getElementById('procBar');
+        const resultCard    = document.getElementById('resultCard');
+        const thumbImg      = document.getElementById('thumbImg');
+        const vidTitle      = document.getElementById('vidTitle');
+        const sizeBadge     = document.getElementById('sizeBadge');
+        const idBadge       = document.getElementById('idBadge');
+        const audioPlayer   = document.getElementById('audioPlayer');
+        const dlBtn         = document.getElementById('dlBtn');
+        const newBtn        = document.getElementById('newBtn');
+        const histSection   = document.getElementById('histSection');
+        const histList      = document.getElementById('histList');
+        const toastEl       = document.getElementById('toastEl');
+
+        /* ── State ──────────────────────────────────────────────── */
+        let currentDownloadUrl = '';
+        let currentTitle       = '';
+
+        /* ── Utility: extract YouTube video ID ──────────────────── */
+        function extractVideoId(str) {
+            const s = str.trim();
+            const patterns = [
+                /(?:youtube\.com\/watch\?.*v=)([a-zA-Z0-9_-]{11})/,
+                /(?:youtu\.be\/)([a-zA-Z0-9_-]{11})/,
+                /(?:youtube\.com\/embed\/)([a-zA-Z0-9_-]{11})/,
+                /(?:youtube\.com\/v\/)([a-zA-Z0-9_-]{11})/,
+                /(?:youtube\.com\/shorts\/)([a-zA-Z0-9_-]{11})/,
+                /(?:youtube\.com\/live\/)([a-zA-Z0-9_-]{11})/,
+                /^([a-zA-Z0-9_-]{11})$/
+            ];
+            for (const p of patterns) {
+                const m = s.match(p);
+                if (m) return m[1];
+            }
+            return null;
+        }
+
+        /* ── Utility: format bytes ──────────────────────────────── */
+        function fmtSize(b) {
+            if (!b || b <= 0) return '--';
+            if (b < 1024) return b + ' B';
+            if (b < 1048576) return (b / 1024).toFixed(1) + ' KB';
+            return (b / 1048576).toFixed(1) + ' MB';
+        }
+
+        /* ── Toast ──────────────────────────────────────────────── */
+        let toastTimer = null;
+        function toast(msg, type) {
+            clearTimeout(toastTimer);
+            toastEl.textContent = msg;
+            toastEl.className = 'toast-el ' + (type === 'ok' ? 'toast-ok' : type === 'warn' ? 'toast-warn' : 'toast-err');
+            requestAnimationFrame(() => toastEl.classList.add('visible'));
+            toastTimer = setTimeout(() => toastEl.classList.remove('visible'), 4000);
+        }
+
+        /* ── Check URL & show hint ──────────────────────────────── */
+        function checkUrl() {
+            const id = extractVideoId(urlInput.value);
+            if (id) {
+                idHint.classList.remove('hidden');
+                idPreview.textContent = id;
+            } else {
+                idHint.classList.add('hidden');
+            }
+        }
+
+        /* ── Set processing UI state ────────────────────────────── */
+        function setProcessing(show) {
+            processingCard.classList.toggle('hidden', !show);
+            extractBtn.disabled = show;
+            extractBtn.classList.toggle('opacity-50', show);
+            extractBtn.classList.toggle('pointer-events-none', show);
+        }
+
+        function updateProgress(pct, text, sub) {
+            procBar.style.width = pct + '%';
+            if (text) procText.textContent = text;
+            if (sub)  procSub.textContent  = sub;
+        }
+
+        /* ── Show result card ───────────────────────────────────── */
+        function showResult(id, title, size, downloadUrl) {
+            currentDownloadUrl = downloadUrl;
+            currentTitle       = title;
+
+            thumbImg.src = 'https://img.youtube.com/vi/' + id + '/hqdefault.jpg';
+            thumbImg.onerror = function () {
+                this.src = 'https://img.youtube.com/vi/' + id + '/mqdefault.jpg';
+            };
+
+            vidTitle.textContent = title;
+            sizeBadge.querySelector('span').textContent = fmtSize(size);
+            idBadge.querySelector('span').textContent = id;
+
+            /*
+                For the <audio> player, we try the direct URL first.
+                Browsers allow <audio> elements to play cross-origin
+                resources without CORS headers. If the direct URL fails
+                (e.g. the server redirects to another origin), the player
+                will simply not load — user can still download.
+            */
+            audioPlayer.src = downloadUrl;
+
+            setProcessing(false);
+            featureCards.classList.add('hidden');
+            resultCard.classList.remove('hidden');
+
+            addHistory(id, title, size);
+            toast('Audio is ready — play it or download!', 'ok');
+        }
+
+        /* ── Main extraction flow ───────────────────────────────── */
+        async function startExtraction(videoId) {
+            setProcessing(true);
+            resultCard.classList.add('hidden');
+            featureCards.classList.add('hidden');
+            updateProgress(5, 'Requesting download token...', 'Routing through CORS proxy');
+
+            try {
+                /* ── Step 1: Get token from API via CORS proxy ───── */
+                const tokenApiUrl = 'https://capi.y2jar.cc/st/a/' + videoId;
+
+                const tokenRes = await fetchWithProxy(tokenApiUrl, {
+                    method: 'GET',
+                    headers: {
+                        'Accept': 'application/json, text/html, */*',
+                        'Accept-Language': 'en-US,en;q=0.9'
+                    },
+                    cache: 'no-cache'
+                });
+
+                if (!tokenRes.ok) {
+                    throw new Error('Server returned status ' + tokenRes.status);
+                }
+
+                const tokenData = await tokenRes.json();
+                const token = tokenData.token;
+                const size  = tokenData.size || 0;
+
+                if (!token) {
+                    throw new Error('No token received — the video may be unavailable');
+                }
+
+                updateProgress(55, 'Token received, building audio link...', 'Almost there');
+
+                /* ── Step 2: Build direct download URL ──────────── */
+                const downloadUrl = 'https://capi.y2jar.cc/s/' + videoId + '?token=' + encodeURIComponent(token);
+
+                updateProgress(70, 'Verifying audio stream...', 'Checking availability');
+
+                /* ── Step 3: Verify the audio URL via CORS proxy ── */
+                let audioVerified = false;
+                try {
+                    const verifyRes = await fetchWithProxy(downloadUrl, {
+                        method: 'HEAD',
+                        headers: {
+                            'Accept': 'audio/mpeg, audio/*, */*',
+                            'Range': 'bytes=0-1'
+                        },
+                        cache: 'no-cache'
+                    });
+                    audioVerified = (verifyRes.status >= 200 && verifyRes.status < 400);
+                } catch (_) {
+                    /* Proxy may not support HEAD — assume it works */
+                    audioVerified = true;
+                }
+
+                if (!audioVerified) {
+                    throw new Error('Audio stream could not be verified — please try again');
+                }
+
+                updateProgress(85, 'Fetching video details...', 'Finishing up');
+
+                /* ── Step 4: Get video title via oEmbed ──────────── */
+                let title = 'YouTube Audio (' + videoId + ')';
+                try {
+                    const oeUrl = 'https://www.youtube.com/oembed?url=https://www.youtube.com/watch?v=' + videoId + '&format=json';
+                    const oeRes = await fetch(oeUrl, {
+                        method: 'GET',
+                        headers: { 'Accept': 'application/json' },
+                        cache: 'default'
+                    });
+                    if (oeRes.ok) {
+                        const oeData = await oeRes.json();
+                        if (oeData.title) title = oeData.title;
+                    }
+                } catch (_) { /* oEmbed may fail — use fallback title */ }
+
+                updateProgress(100, 'Ready!', 'Your audio is prepared');
+                setTimeout(() => showResult(videoId, title, size, downloadUrl), 400);
+
+            } catch (err) {
+                setProcessing(false);
+                featureCards.classList.remove('hidden');
+                toast(err.message || 'Extraction failed — please try again.', 'err');
+            }
+        }
+
+        /* ── Download handler ───────────────────────────────────── */
+        async function handleDownload() {
+            if (!currentDownloadUrl) return;
+
+            dlBtn.disabled = true;
+            dlBtn.innerHTML = '<div class="spinner"></div><span>Downloading...</span>';
+
+            try {
+                /*
+                    Try downloading as blob through the CORS proxy.
+                    This gives us a proper file download with a filename.
+                */
+                const res = await fetchWithProxy(currentDownloadUrl, {
+                    method: 'GET',
+                    headers: {
+                        'Accept': 'audio/mpeg, audio/*, application/octet-stream, */*'
+                    },
+                    cache: 'no-cache'
+                });
+
+                if (!res.ok) throw new Error('Fetch failed with status ' + res.status);
+
+                const blob = await res.blob();
+                const blobUrl = URL.createObjectURL(blob);
+
+                const a = document.createElement('a');
+                a.href = blobUrl;
+                const safeName = currentTitle.replace(/[\\/:*?"<>|]/g, '').substring(0, 80);
+                a.download = safeName + '.mp3';
+                document.body.appendChild(a);
+                a.click();
+                document.body.removeChild(a);
+                setTimeout(() => URL.revokeObjectURL(blobUrl), 8000);
+
+                toast('Download started!', 'ok');
+
+            } catch (_) {
+                /*
+                    Fallback: open the direct MP3 URL in a new tab.
+                    The browser will either play it or offer to save it.
+                    This works because navigating to a URL is not subject
+                    to CORS restrictions — only AJAX/fetch is.
+                */
+                window.open(currentDownloadUrl, '_blank');
+                toast('Opened in new tab — right-click the player and select "Save audio as"', 'warn');
+            } finally {
+                dlBtn.disabled = false;
+                dlBtn.innerHTML = '<i class="fas fa-download"></i><span>Download MP3</span>';
+            }
+        }
+
+        /* ── History (localStorage) ─────────────────────────────── */
+        let history = [];
+        try { history = JSON.parse(localStorage.getItem('tuberip_hist') || '[]'); } catch (_) {}
+
+        function addHistory(id, title, size) {
+            history.unshift({ id: id, title: title, size: size, ts: Date.now() });
+            if (history.length > 8) history.length = 8;
+            try { localStorage.setItem('tuberip_hist', JSON.stringify(history)); } catch (_) {}
+            renderHistory();
+        }
+
+        function renderHistory() {
+            if (!history.length) { histSection.classList.add('hidden'); return; }
+            histSection.classList.remove('hidden');
+            histList.innerHTML = history.map(function (h) {
+                return '<div class="hist-item glass-card px-4 py-3 flex items-center gap-3 rounded-xl" data-hid="' + h.id + '">'
+                    + '<img src="https://img.youtube.com/vi/' + h.id + '/default.jpg" class="w-14 h-10 rounded-lg object-cover" alt="" loading="lazy">'
+                    + '<div class="flex-1 min-w-0">'
+                    + '<p class="text-sm font-semibold truncate">' + h.title + '</p>'
+                    + '<p class="text-[11px] text-gray-500">' + fmtSize(h.size) + ' &middot; ' + new Date(h.ts).toLocaleDateString() + '</p>'
+                    + '</div>'
+                    + '<i class="fas fa-chevron-right text-gray-700 text-xs"></i>'
+                    + '</div>';
+            }).join('');
+
+            histList.querySelectorAll('.hist-item').forEach(function (el) {
+                el.addEventListener('click', function () {
+                    var hid = this.getAttribute('data-hid');
+                    urlInput.value = 'https://www.youtube.com/watch?v=' + hid;
+                    checkUrl();
+                    startExtraction(hid);
+                });
+            });
+        }
+
+        /* ── Event listeners ────────────────────────────────────── */
+        urlInput.addEventListener('input', checkUrl);
+
+        urlInput.addEventListener('keydown', function (e) {
+            if (e.key === 'Enter') {
+                var id = extractVideoId(urlInput.value);
+                if (id) startExtraction(id);
+                else toast('Please enter a valid YouTube URL', 'err');
+            }
+        });
+
+        pasteBtn.addEventListener('click', function () {
+            navigator.clipboard.readText().then(function (text) {
+                urlInput.value = text;
+                checkUrl();
+                urlInput.focus();
+            }).catch(function () {
+                toast('Could not read clipboard — paste manually', 'err');
+            });
+        });
+
+        extractBtn.addEventListener('click', function () {
+            var id = extractVideoId(urlInput.value);
+            if (id) startExtraction(id);
+            else toast('Please enter a valid YouTube URL', 'err');
+        });
+
+        dlBtn.addEventListener('click', handleDownload);
+
+        newBtn.addEventListener('click', function () {
+            urlInput.value = '';
+            idHint.classList.add('hidden');
+            resultCard.classList.add('hidden');
+            featureCards.classList.remove('hidden');
+            audioPlayer.pause();
+            audioPlayer.removeAttribute('src');
+            urlInput.focus();
+        });
+
+        /* ── Floating particles ─────────────────────────────────── */
+        var cvs = document.getElementById('particlesCanvas');
+        var ctx = cvs.getContext('2d');
+        var reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+        function resizeCvs() { cvs.width = window.innerWidth; cvs.height = window.innerHeight; }
+        resizeCvs();
+        window.addEventListener('resize', resizeCvs);
+
+        var dots = [];
+        for (var i = 0; i < 55; i++) {
+            dots.push({
+                x: Math.random() * cvs.width,
+                y: Math.random() * cvs.height,
+                r: Math.random() * 1.6 + 0.4,
+                vx: (Math.random() - 0.5) * 0.25,
+                vy: (Math.random() - 0.5) * 0.25,
+                o: Math.random() * 0.22 + 0.04
+            });
+        }
+
+        function tickParticles() {
+            ctx.clearRect(0, 0, cvs.width, cvs.height);
+            for (var i = 0; i < dots.length; i++) {
+                var d = dots[i];
+                d.x += d.vx; d.y += d.vy;
+                if (d.x < -10) d.x = cvs.width + 10;
+                if (d.x > cvs.width + 10) d.x = -10;
+                if (d.y < -10) d.y = cvs.height + 10;
+                if (d.y > cvs.height + 10) d.y = -10;
+                ctx.beginPath();
+                ctx.arc(d.x, d.y, d.r, 0, Math.PI * 2);
+                ctx.fillStyle = 'rgba(255,59,59,' + d.o + ')';
+                ctx.fill();
+            }
+            requestAnimationFrame(tickParticles);
+        }
+
+        if (!reducedMotion) tickParticles();
+
+        /* ── Init ───────────────────────────────────────────────── */
+        renderHistory();
+        urlInput.focus();
+
+    })();
+    </script>
+</body>
+</html>
